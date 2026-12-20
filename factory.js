@@ -201,15 +201,18 @@ function draw() {
   const groups = new Map()
   for (const player of players) {
     const key = Math.floor(player.px / tile) + ',' + Math.floor(player.py / tile)
-    if (!groups.has(key)) groups.set(key, [])
-    if (player.id === you) groups.get(key).unshift(player)
-    else groups.get(key).push(player)
+    if (!groups.has(key)) groups.set(key, { body: player, members: [] })
+    const group = groups.get(key)
+    // Keep the longest-standing worker still, even between a passerby's steps.
+    if (player.progress === 1 && player.start < group.body.start) group.body = player
+    if (player.id === you) group.members.unshift(player)
+    else group.members.push(player)
   }
-  const visible = [...groups.values()].sort((a, b) => a[0].py - b[0].py)
+  const visible = [...groups.values()].sort((a, b) => a.body.py - b.body.py)
   for (const group of visible) drawPlayer(group)
   // Keep the local tag readable even while two workers pass each other.
-  for (const group of visible) if (group[0].id !== you) drawNames(group)
-  for (const group of visible) if (group[0].id === you) drawNames(group)
+  for (const group of visible) if (group.members[0].id !== you) drawNames(group)
+  for (const group of visible) if (group.members[0].id === you) drawNames(group)
   ctx.restore()
   if (status) {
     ctx.fillStyle = '#090e14ed'
@@ -220,13 +223,12 @@ function draw() {
   }
 }
 
-function drawNames(group) {
-  const player = group[0]
+function drawNames({ body: player, members }) {
   ctx.save()
   ctx.translate(Math.round(player.px), Math.round(player.py) - 74)
   ctx.textAlign = 'center'
   ctx.font = 'bold 18px monospace'
-  group.forEach((p, index) => {
+  members.forEach((p, index) => {
     const local = p.id === you
     const label = local ? 'YOU' : p.id.slice(0, 4).toUpperCase()
     ctx.fillStyle = '#090e14e6'
@@ -237,12 +239,12 @@ function drawNames(group) {
   ctx.restore()
 }
 
-function drawPlayer([player]) {
+function drawPlayer({ body: player, members }) {
   ctx.save()
   ctx.translate(Math.round(player.px), Math.round(player.py) - 74)
   ctx.beginPath()
   ctx.ellipse(0, 102, 24, 7, 0, 0, Math.PI * 2)
-  ctx.strokeStyle = player.id === you ? '#99e7be' : '#ffc552'
+  ctx.strokeStyle = members[0].id === you ? '#99e7be' : '#ffc552'
   ctx.lineWidth = 3
   ctx.stroke()
 
