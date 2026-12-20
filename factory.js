@@ -9,48 +9,52 @@ character.src = 'hall.png'
 
 const tile = 78
 const camera = { x: 65, y: -255 }
-const player = { x: 4, y: 8 }
-let route = []
 let pan = null
-let timer
+let socket, retry, joinTimeout
+let players = []
+let you = null
+let seq = 0
+let status = 'Connecting…'
 
-// Walkable floor, excluding the machines, crate, scrap pile and barrels.
-function walkable(x, y) {
-  if (x === 9 && y >= 3 && y <= 7) return true
-  if (x >= 3 && x <= 6 && y >= 7 && y <= 9) return true
-  if (y === 8) return x >= 7 && x <= 17
-  if (y === 7) return x >= 12 && x <= 15
-  if (y === 9) return x === 14 || x === 15
-  return y === 10 && x >= 12 && x <= 15
-}
-
-function walkTo(x, y) {
-  if (!walkable(x, y)) return
-  const queue = [{ ...player, path: [] }]
-  const seen = new Set([player.x + ',' + player.y])
-  for (const node of queue) {
-    if (node.x === x && node.y === y) {
-      route = node.path
-      if (!timer) step()
-      else draw()
+function connect() {
+  clearTimeout(retry)
+  const ws = new WebSocket('wss://brlw62h2yi.execute-api.eu-north-1.amazonaws.com/dev')
+  socket = ws
+  status = 'Joining factory…'
+  draw()
+  joinTimeout = setTimeout(() => ws.close(), 15000)
+  ws.onopen = () => ws.send(JSON.stringify({ action: 'game', type: 'JOIN' }))
+  ws.onmessage = event => {
+    if (socket !== ws) return
+    const world = JSON.parse(event.data)
+    if (world.type === 'PONG') return
+    if (world.type !== 'WORLD') {
+      status = 'Server error · reconnecting…'
+      draw()
+      ws.close()
       return
     }
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const next = { x: node.x + dx, y: node.y + dy }
-      const key = next.x + ',' + next.y
-      if (!walkable(next.x, next.y) || seen.has(key)) continue
-      seen.add(key)
-      queue.push({ ...next, path: [...node.path, next] })
-    }
+    clearTimeout(joinTimeout)
+    players = world.players
+    you = world.you
+    status = ''
+    draw()
+  }
+  ws.onclose = () => {
+    if (socket !== ws) return
+    clearTimeout(joinTimeout)
+    players = []
+    you = null
+    seq = 0
+    status = 'Disconnected · retrying…'
+    draw()
+    retry = setTimeout(connect, 3000)
   }
 }
 
-function step() {
-  timer = null
-  if (!route.length) return
-  Object.assign(player, route.shift())
-  draw()
-  timer = setTimeout(step, 125)
+function walkTo(x, y) {
+  if (!you || socket.readyState !== WebSocket.OPEN) return
+  socket.send(JSON.stringify({ action: 'game', type: 'MOVE', x, y, seq: ++seq }))
 }
 
 function draw() {
@@ -70,15 +74,47 @@ function draw() {
   ctx.drawImage(map, 536, 272, 66, 231, -66, 0, 66, 269)
   ctx.restore()
 
-  ctx.fillStyle = '#99e7be'
-  for (const p of route) {
-    ctx.beginPath()
-    ctx.arc((p.x + .5) * tile, (p.y + .5) * tile, 5, 0, Math.PI * 2)
-    ctx.fill()
+  const groups = new Map()
+  for (const player of players) {
+    const key = player.x + ',' + player.y
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(player)
   }
+  for (const group of groups.values()) {
+    const spacing = group.length > 1 ? 60 / (group.length - 1) : 0
+    group.forEach((player, index) => {
+      drawPlayer(player, (index - (group.length - 1) / 2) * spacing)
+    })
+  }
+  ctx.restore()
+  if (status) {
+    ctx.fillStyle = '#090e14ed'
+    ctx.fillRect(20, 20, 400, 50)
+    ctx.fillStyle = '#f2e4c4'
+    ctx.font = '22px monospace'
+    ctx.fillText(status, 36, 52)
+  }
+}
+
+function drawPlayer(player, offset) {
+  const local = player.id === you
+  ctx.save()
+  ctx.translate((player.x + .5) * tile + offset, player.y * tile - 35)
+  ctx.textAlign = 'center'
+  ctx.font = 'bold 18px monospace'
+  const label = local ? 'YOU' : player.id.slice(0, 4).toUpperCase()
+  ctx.fillStyle = '#090e14e6'
+  ctx.fillRect(-28, -29, 56, 23)
+  ctx.fillStyle = local ? '#99e7be' : '#ffc552'
+  ctx.fillText(label, 0, -11)
+  ctx.beginPath()
+  ctx.ellipse(0, 102, 24, 7, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = ctx.fillStyle
+  ctx.lineWidth = 3
+  ctx.stroke()
 
   // Clip the player silhouette from the original artwork.
-  ctx.translate((player.x + .5) * tile, player.y * tile - 35)
+
   ctx.scale(108 / 138, 108 / 138)
   ctx.translate(-362, -704)
   ctx.beginPath()
@@ -126,7 +162,15 @@ function enableControls() {
 
 Promise.all([map.decode(), character.decode()]).then(() => {
   ctx.imageSmoothingEnabled = false
-  draw()
   enableControls()
+  connect()
+  window.onpagehide = () => {
+    clearTimeout(retry)
+    clearTimeout(joinTimeout)
+    socket.onclose = null
+    socket.close()
+  }
+  window.onpageshow = e => { if (e.persisted) connect() }
 })
+
 
