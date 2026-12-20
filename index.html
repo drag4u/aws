@@ -1,17 +1,12 @@
-<!DOCTYPE html>
-<html>
-	<head>
-	<script type="text/javascript" src="jquery.min.js"> </script>
-
-	<script>
-		$(function() {
-			$.getJSON('BSB/2JN.usj', function(data) {
-				console.log(data);
-			});
-		});
-	</script>
-	</head>
-  <body>
-    <h1>Hello World</h1>
-  </body>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Signal · Machine Hall</title>
+<style>
+body{margin:0;display:grid;place-items:center;min-height:100dvh;background:#080b10}
+canvas{width:min(100vw,177.68dvh);height:auto;touch-action:none}
+</style>
+<canvas width="1672" height="941" aria-label="Click the floor to walk. Drag with the middle mouse button to pan."></canvas>
+<script src="factory.js"></script>
 </html>
